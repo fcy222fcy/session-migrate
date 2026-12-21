@@ -598,6 +598,46 @@ def test_refresh_rejects_invalid_stat_identities(
         assert catalog.roots()[0].last_error == "scan_failed"
 
 
+def test_refresh_repairs_persisted_real_stat_identities(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "claude"
+    session = home / "projects" / "-synthetic" / f"{CLAUDE_ID}.jsonl"
+    _write_jsonl(session, _claude_records(CLAUDE_ID, "Persisted identity"))
+    real_snapshot = jsonl_module.file_snapshot
+    identity = {"device": 0, "inode": 1}
+
+    def guarded_snapshot(path: Path) -> jsonl_module.FileSnapshot:
+        snapshot = real_snapshot(path)
+        return jsonl_module.FileSnapshot(
+            device=identity["device"],
+            inode=identity["inode"],
+            size=snapshot.size,
+            modified_ns=snapshot.modified_ns,
+        )
+
+    monkeypatch.setattr(catalog_module, "file_snapshot", guarded_snapshot)
+    monkeypatch.setattr(jsonl_module, "file_snapshot", guarded_snapshot)
+
+    with _catalog(tmp_path) as catalog:
+        first = catalog.refresh(claude_roots=(home,), include_auto=False)
+        assert first.scanned == 1
+        catalog._connection.execute(  # noqa: SLF001
+            "UPDATE sessions SET device = 1.5, inode = 2.5"
+        )
+        catalog._connection.commit()  # noqa: SLF001
+
+        identity.update(device=1, inode=2)
+        repaired = catalog.refresh(include_auto=False)
+        assert repaired.root_errors == 0
+        assert repaired.scanned == 1
+        assert repaired.unchanged == 0
+        row = catalog._connection.execute(  # noqa: SLF001
+            "SELECT typeof(device), device, typeof(inode), inode FROM sessions"
+        ).fetchone()
+        assert tuple(row) == ("integer", 1, "integer", 2)
+
+
 def test_pi_sessions_are_named_searchable_validatable_and_version_guarded(
     tmp_path: Path,
 ) -> None:

@@ -1175,8 +1175,8 @@ class Catalog:
                 unchanged = bool(
                     previous
                     and previous["status"] != "missing"
-                    and int(previous["device"]) == _sqlite_int(before.device)
-                    and int(previous["inode"]) == _sqlite_int(before.inode)
+                    and _same_sqlite_int(previous["device"], before.device)
+                    and _same_sqlite_int(previous["inode"], before.inode)
                     and int(previous["bytes"]) == before.size
                     and int(previous["modified_ns"]) == before.modified_ns
                     and previous["source_fingerprint"] == getattr(before, "fingerprint", None)
@@ -3120,6 +3120,19 @@ def _sqlite_int(value: Any) -> int:
     if not -(2**63) <= value < (1 << 64):
         raise ValueError("stat identity must be a signed or unsigned 64-bit integer")
     return value - (1 << 64) if value >= 1 << 63 else value
+
+
+def _same_sqlite_int(stored: Any, current: Any) -> bool:
+    """Compare stored and current identities without truncating persisted values.
+
+    A legacy catalog may contain REAL or otherwise invalid rows from the old
+    ``int()`` comparison path. Treat those rows as changed so the next upsert
+    repairs them, while invalid current values still fail during persistence.
+    """
+    try:
+        return _sqlite_int(stored) == _sqlite_int(current)
+    except (TypeError, ValueError):
+        return False
 
 
 def _copilot_native_metadata(root: Path) -> _NativeMetadata:

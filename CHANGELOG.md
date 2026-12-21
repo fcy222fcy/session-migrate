@@ -13,8 +13,10 @@ here. Native format compatibility is documented separately in
   preserved for backward compatibility. Booleans, non-integers, and values
   outside the combined signed/unsigned 64-bit domain are rejected instead of
   folded, so invalid identities cannot alias an existing row and suppress a
-  rescan. Regression tests cover both boundaries, signed-row reuse, folding
-  idempotence, and invalid types/ranges.
+  rescan. Legacy rows with non-integer persisted identities are treated as
+  changed and repaired by the next refresh instead of being truncated by
+  `int()`. Regression tests cover both boundaries, signed-row reuse, folding
+  idempotence, invalid types/ranges, and persisted REAL-row repair.
 
 ## 0.13.0 - 2026-11-16
 
