@@ -638,6 +638,40 @@ def test_refresh_repairs_persisted_real_stat_identities(
         assert tuple(row) == ("integer", 1, "integer", 2)
 
 
+def test_opencode_refresh_repairs_persisted_real_stat_identities(tmp_path: Path) -> None:
+    home = tmp_path / "opencode-data"
+    connection = _opencode_database(home)
+    _insert_opencode_session(connection, OPENCODE_ID, "Persisted virtual identity")
+    connection.commit()
+    connection.close()
+
+    with _catalog(tmp_path) as catalog:
+        first = catalog.refresh(opencode_roots=(home,), include_auto=False)
+        assert first.scanned == 1
+        stored = catalog._connection.execute(  # noqa: SLF001
+            "SELECT device, inode FROM sessions"
+        ).fetchone()
+        catalog._connection.execute(  # noqa: SLF001
+            "UPDATE sessions SET device = ?, inode = ?",
+            (stored["device"] + 0.5, stored["inode"] + 0.5),
+        )
+        catalog._connection.commit()  # noqa: SLF001
+
+        repaired = catalog.refresh(include_auto=False)
+        assert repaired.root_errors == 0
+        assert repaired.scanned == 1
+        assert repaired.unchanged == 0
+        row = catalog._connection.execute(  # noqa: SLF001
+            "SELECT typeof(device), device, typeof(inode), inode FROM sessions"
+        ).fetchone()
+        assert tuple(row) == (
+            "integer",
+            stored["device"],
+            "integer",
+            stored["inode"],
+        )
+
+
 def test_pi_sessions_are_named_searchable_validatable_and_version_guarded(
     tmp_path: Path,
 ) -> None:

@@ -1,7 +1,11 @@
 import json
 import sqlite3
 from pathlib import Path
+from types import SimpleNamespace
 
+import pytest
+
+import session_migrate.catalog as catalog_module
 from session_migrate.catalog import Catalog, auto_roots, discover_roots
 from session_migrate.cli import main
 from session_migrate.conversion import (
@@ -152,6 +156,61 @@ def test_catalog_indexes_searches_and_loads_every_shared_database_session(
         assert second.files_seen == 6
         assert second.unchanged == 6
         assert second.scanned == 0
+
+
+def test_central_refresh_repairs_persisted_real_stat_identities(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hermes_home = tmp_path / "hermes"
+    hermes_home.mkdir()
+    (hermes_home / "state.db").write_bytes(b"catalog identity probe")
+    real_snapshot = catalog_module._sqlite_session_snapshot
+
+    def virtual_snapshot(path: Path, format_name: str) -> catalog_module._VirtualSnapshot:  # noqa: SLF001
+        snapshot = real_snapshot(path, format_name)
+        return catalog_module._VirtualSnapshot(  # noqa: SLF001
+            device=1,
+            inode=2,
+            size=snapshot.size,
+            modified_ns=snapshot.modified_ns,
+            fingerprint=snapshot.fingerprint,
+        )
+
+    def inventory(path: Path) -> list[SimpleNamespace]:
+        return [
+            SimpleNamespace(
+                session_id=f"central-{index}",
+                title=f"Central session {index}",
+                cwd=None,
+                started_at=None,
+                cli_version=None,
+                records=1,
+                updated_ns=1,
+            )
+            for index in range(2)
+        ]
+
+    monkeypatch.setattr(catalog_module, "_sqlite_session_snapshot", virtual_snapshot)
+    monkeypatch.setattr(hermes, "list_sessions", inventory)
+
+    with Catalog(tmp_path / "catalog.sqlite3") as catalog:
+        first = catalog.refresh(hermes_roots=(hermes_home,), include_auto=False)
+        assert first.root_errors == 0, catalog.roots()[0].last_error
+        assert first.scanned == 2
+        catalog._connection.execute(  # noqa: SLF001
+            "UPDATE sessions SET device = 1.5, inode = 2.5"
+        )
+        catalog._connection.commit()  # noqa: SLF001
+
+        repaired = catalog.refresh(include_auto=False)
+        assert repaired.root_errors == 0
+        assert repaired.scanned == 2
+        assert repaired.unchanged == 0
+        rows = catalog._connection.execute(  # noqa: SLF001
+            "SELECT typeof(device), device, typeof(inode), inode FROM sessions"
+        ).fetchall()
+        assert len(rows) == 2
+        assert {tuple(row) for row in rows} == {("integer", 1, "integer", 2)}
 
 
 def test_shared_database_catalog_marks_removed_native_identity_missing(tmp_path: Path) -> None:

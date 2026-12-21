@@ -1305,6 +1305,8 @@ class Catalog:
                     unchanged = bool(
                         previous
                         and previous["status"] != "missing"
+                        and _same_sqlite_int(previous["device"], snapshot.device)
+                        and _same_sqlite_int(previous["inode"], snapshot.inode)
                         and previous["source_fingerprint"] == snapshot.fingerprint
                     )
                     if unchanged:
@@ -1422,6 +1424,8 @@ class Catalog:
                 unchanged = bool(
                     previous
                     and previous["status"] != "missing"
+                    and _same_sqlite_int(previous["device"], snapshot.device)
+                    and _same_sqlite_int(previous["inode"], snapshot.inode)
                     and previous["source_fingerprint"] == snapshot.fingerprint
                     and (not validate or previous["status"] == "validated")
                 )
