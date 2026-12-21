@@ -10,6 +10,8 @@ here. Native format compatibility is documented separately in
   number or file ID exceeds SQLite's signed INTEGER maximum. Unsigned 64-bit
   `st_dev`/`st_ino` values are now folded into the signed range before storage
   and unchanged-file comparison, with a regression test for both boundaries.
+  Values outside the unsigned 64-bit range are rejected instead of folded, so
+  invalid identities cannot alias an existing row and suppress a rescan.
 
 ## 0.13.0 - 2026-11-16
 

@@ -494,6 +494,39 @@ def test_refresh_stores_unsigned_64_bit_stat_identities(
         assert second.unchanged == 1
 
 
+def test_refresh_rejects_out_of_range_stat_identities(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "claude"
+    session = home / "projects" / "-synthetic" / f"{CLAUDE_ID}.jsonl"
+    _write_jsonl(session, _claude_records(CLAUDE_ID, "Range guarded identity"))
+    real_snapshot = jsonl_module.file_snapshot
+    identity = {"device": 0, "inode": 1}
+
+    def guarded_snapshot(path: Path) -> jsonl_module.FileSnapshot:
+        snapshot = real_snapshot(path)
+        return jsonl_module.FileSnapshot(
+            device=identity["device"],
+            inode=identity["inode"],
+            size=snapshot.size,
+            modified_ns=snapshot.modified_ns,
+        )
+
+    monkeypatch.setattr(catalog_module, "file_snapshot", guarded_snapshot)
+    monkeypatch.setattr(jsonl_module, "file_snapshot", guarded_snapshot)
+
+    with _catalog(tmp_path) as catalog:
+        first = catalog.refresh(claude_roots=(home,), include_auto=False)
+        assert first.root_errors == 0
+        assert first.scanned == 1
+
+        identity.update(device=2**64, inode=2**64 + 1)
+        invalid = catalog.refresh(include_auto=False)
+        assert invalid.root_errors == 1
+        assert invalid.unchanged == 0
+        assert catalog.roots()[0].last_error == "scan_failed"
+
+
 def test_pi_sessions_are_named_searchable_validatable_and_version_guarded(
     tmp_path: Path,
 ) -> None:

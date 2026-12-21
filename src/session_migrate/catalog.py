@@ -3109,7 +3109,8 @@ def _is_non_negative_sqlite_int(value: Any) -> bool:
 
 def _sqlite_int(value: int) -> int:
     """Fold an unsigned 64-bit stat identity into SQLite's signed INTEGER range."""
-    value &= (1 << 64) - 1
+    if not 0 <= value < (1 << 64):
+        raise ValueError("stat identity must be an unsigned 64-bit integer")
     return value - (1 << 64) if value >= 1 << 63 else value
 
 
