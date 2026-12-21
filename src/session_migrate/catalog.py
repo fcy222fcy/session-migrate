@@ -3107,10 +3107,18 @@ def _is_non_negative_sqlite_int(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
-def _sqlite_int(value: int) -> int:
-    """Fold an unsigned 64-bit stat identity into SQLite's signed INTEGER range."""
-    if not 0 <= value < (1 << 64):
-        raise ValueError("stat identity must be an unsigned 64-bit integer")
+def _sqlite_int(value: Any) -> int:
+    """Return a signed or unsigned 64-bit stat identity as a SQLite INTEGER.
+
+    Signed inputs are preserved so existing catalog rows remain comparable.
+    Unsigned inputs at or above 2**63 are folded by their two's-complement
+    representation. Booleans, non-integers, and values outside the combined
+    signed/unsigned 64-bit domain are rejected rather than aliased.
+    """
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise TypeError("stat identity must be an integer")
+    if not -(2**63) <= value < (1 << 64):
+        raise ValueError("stat identity must be a signed or unsigned 64-bit integer")
     return value - (1 << 64) if value >= 1 << 63 else value
 
 

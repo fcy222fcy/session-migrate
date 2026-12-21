@@ -9,9 +9,12 @@ here. Native format compatibility is documented separately in
 - Fix `catalog refresh` failing every root on Windows volumes whose serial
   number or file ID exceeds SQLite's signed INTEGER maximum. Unsigned 64-bit
   `st_dev`/`st_ino` values are now folded into the signed range before storage
-  and unchanged-file comparison, with a regression test for both boundaries.
-  Values outside the unsigned 64-bit range are rejected instead of folded, so
-  invalid identities cannot alias an existing row and suppress a rescan.
+  and unchanged-file comparison, while existing signed 64-bit identities are
+  preserved for backward compatibility. Booleans, non-integers, and values
+  outside the combined signed/unsigned 64-bit domain are rejected instead of
+  folded, so invalid identities cannot alias an existing row and suppress a
+  rescan. Regression tests cover both boundaries, signed-row reuse, folding
+  idempotence, and invalid types/ranges.
 
 ## 0.13.0 - 2026-11-16
 

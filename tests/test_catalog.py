@@ -464,6 +464,67 @@ def test_refresh_is_incremental_and_validation_is_explicit(tmp_path: Path) -> No
         assert catalog.list_sessions()[0].reason is None
 
 
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (-(2**63), -(2**63)),
+        (-1, -1),
+        (0, 0),
+        (2**63 - 1, 2**63 - 1),
+        (2**63, -(2**63)),
+        (2**64 - 1, -1),
+    ],
+)
+def test_sqlite_int_preserves_signed_and_folds_unsigned_identities(
+    value: int, expected: int
+) -> None:
+    folded = catalog_module._sqlite_int(value)
+    assert folded == expected
+    assert catalog_module._sqlite_int(folded) == expected
+
+
+@pytest.mark.parametrize("value", [True, False, 1.0, 1.5, "1", None])
+def test_sqlite_int_rejects_non_integer_identities(value: object) -> None:
+    with pytest.raises(TypeError, match="stat identity must be an integer"):
+        catalog_module._sqlite_int(value)
+
+
+@pytest.mark.parametrize("value", [-(2**63) - 1, 2**64])
+def test_sqlite_int_rejects_out_of_range_identities(value: int) -> None:
+    with pytest.raises(ValueError, match="64-bit"):
+        catalog_module._sqlite_int(value)
+
+
+def test_refresh_stores_signed_64_bit_stat_identities(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "claude"
+    session = home / "projects" / "-synthetic" / f"{CLAUDE_ID}.jsonl"
+    _write_jsonl(session, _claude_records(CLAUDE_ID, "Signed identity"))
+    real_snapshot = jsonl_module.file_snapshot
+
+    def signed_snapshot(path: Path) -> jsonl_module.FileSnapshot:
+        snapshot = real_snapshot(path)
+        return jsonl_module.FileSnapshot(
+            device=-(2**63),
+            inode=-1,
+            size=snapshot.size,
+            modified_ns=snapshot.modified_ns,
+        )
+
+    monkeypatch.setattr(catalog_module, "file_snapshot", signed_snapshot)
+    monkeypatch.setattr(jsonl_module, "file_snapshot", signed_snapshot)
+
+    with _catalog(tmp_path) as catalog:
+        first = catalog.refresh(claude_roots=(home,), include_auto=False)
+        assert first.root_errors == 0
+        assert first.scanned == 1
+        second = catalog.refresh(include_auto=False)
+        assert second.root_errors == 0
+        assert second.scanned == 0
+        assert second.unchanged == 1
+
+
 def test_refresh_stores_unsigned_64_bit_stat_identities(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -494,8 +555,18 @@ def test_refresh_stores_unsigned_64_bit_stat_identities(
         assert second.unchanged == 1
 
 
-def test_refresh_rejects_out_of_range_stat_identities(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    "invalid_identity",
+    [
+        (2**64, 2**64 + 1),
+        (1.5, 2.5),
+        (False, True),
+    ],
+)
+def test_refresh_rejects_invalid_stat_identities(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    invalid_identity: tuple[object, object],
 ) -> None:
     home = tmp_path / "claude"
     session = home / "projects" / "-synthetic" / f"{CLAUDE_ID}.jsonl"
@@ -520,7 +591,7 @@ def test_refresh_rejects_out_of_range_stat_identities(
         assert first.root_errors == 0
         assert first.scanned == 1
 
-        identity.update(device=2**64, inode=2**64 + 1)
+        identity.update(device=invalid_identity[0], inode=invalid_identity[1])
         invalid = catalog.refresh(include_auto=False)
         assert invalid.root_errors == 1
         assert invalid.unchanged == 0
