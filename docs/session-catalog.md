@@ -368,6 +368,13 @@ not the shared database as a monolith. Adding or updating one session does not
 force unrelated sessions to lose their incremental status. A disappeared
 native ID becomes `missing` only after a successful inventory scan.
 
+Current stat identities must be integers in `[-2**63, 2**64)`. Values below
+`2**63` are preserved; values at or above `2**63` are folded by subtracting
+`2**64` for SQLite storage. Booleans, non-integers, and out-of-range current
+values fail with `scan_failed` and roll back the root's scan. Legacy rows with
+invalid persisted identities compare as changed and are repaired by the next
+valid refresh on generic file, OpenCode/Kilo, and central-database paths.
+
 The fast default streams every changed JSONL because title records can occur
 late in a transcript. It does not materialize message bodies, but an initial
 refresh still performs I/O proportional to the total bytes in all configured
